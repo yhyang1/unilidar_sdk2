@@ -16,6 +16,15 @@ def generate_launch_description():
                 {'initialize_type': 2},
                 {'work_mode': 0},
                 {'use_system_timestamp': True},
+                # host | device_affine | device_raw. Empty keeps the legacy
+                # use_system_timestamp mapping.
+                {'timestamp_mode': 'host'},
+                {'timestamp_offset_ns': 0},
+                {'publish_time_reference': True},
+                {'timing_window_sec': 10.0},
+                {'timing_min_samples': 500},
+                {'timing_sample_stride': 2},
+                {'timing_diagnostics_period_ms': 1000},
                 {'range_min': 0.0},
                 {'range_max': 100.0},
                 {'cloud_scan_num': 18},
@@ -32,6 +41,9 @@ def generate_launch_description():
                 {'cloud_topic': "unilidar/cloud"},
                 {'imu_frame': "unilidar_imu"},
                 {'imu_topic': "unilidar/imu"},
+                {'imu_time_reference_topic': "unilidar/imu/time_reference"},
+                {'cloud_time_reference_topic': "unilidar/cloud/time_reference"},
+                {'timing_diagnostics_topic': "unilidar/timing_diagnostics"},
                 ]
     )
 

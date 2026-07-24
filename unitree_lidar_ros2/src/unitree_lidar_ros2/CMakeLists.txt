@@ -23,6 +23,7 @@ find_package(pcl_conversions REQUIRED)
 find_package(PCL REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 
 include_directories(
   ${PCL_INCLUDE_DIRS} 
@@ -49,10 +50,17 @@ ament_target_dependencies(
   unitree_lidar_ros2_node
   rclcpp std_msgs 
   sensor_msgs
+  diagnostic_msgs
   geometry_msgs 
   tf2_ros
   pcl_conversions
 )
+
+if(BUILD_TESTING)
+  add_executable(test_lidar_timing test/test_lidar_timing.cpp)
+  target_include_directories(test_lidar_timing PRIVATE include)
+  add_test(NAME test_lidar_timing COMMAND test_lidar_timing)
+endif()
 
 install(TARGETS
 unitree_lidar_ros2_node
