@@ -40,6 +40,7 @@ public:
         const rclcpp::NodeOptions &options = rclcpp::NodeOptions());
 
     void timer_callback();
+    void process_packet();
     void diagnostics_callback();
 
 private:
@@ -119,6 +120,7 @@ private:
     bool publish_time_reference_{true};
     std::int64_t host_clock_jump_threshold_ns_{50000000};
     int timing_sample_stride_{2};
+    int max_parse_packets_per_timer_{8};
     std::uint64_t timing_sample_counter_{};
     std::optional<std::int64_t> previous_realtime_ns_;
     std::optional<std::int64_t> previous_monotonic_raw_ns_;
@@ -143,6 +145,8 @@ private:
     std::uint64_t host_clock_jumps_{};
     std::uint64_t affine_fallbacks_{};
     std::uint64_t non_monotonic_rejections_{};
+    std::uint64_t imu_non_monotonic_rejections_{};
+    std::uint64_t cloud_non_monotonic_rejections_{};
     std::size_t last_cloud_imu_samples_{};
     bool last_cloud_has_imu_before_{};
     bool last_cloud_has_imu_after_{};
@@ -199,6 +203,7 @@ inline UnitreeLidarSDKNode::UnitreeLidarSDKNode(
     declare_parameter<double>("timing_window_sec", 10.0);
     declare_parameter<int>("timing_min_samples", 500);
     declare_parameter<int>("timing_sample_stride", 2);
+    declare_parameter<int>("max_parse_packets_per_timer", 8);
     declare_parameter<int>("timing_diagnostics_period_ms", 1000);
     declare_parameter<int>("host_clock_jump_threshold_ms", 50);
     declare_parameter<double>("range_min", 0.0);
@@ -275,6 +280,8 @@ inline UnitreeLidarSDKNode::UnitreeLidarSDKNode(
         1000000LL;
     timing_sample_stride_ = std::max<std::int64_t>(
         1, get_parameter("timing_sample_stride").as_int());
+    max_parse_packets_per_timer_ = std::max<std::int64_t>(
+        1, get_parameter("max_parse_packets_per_timer").as_int());
     clock_mapper_ = unilidar_timing::DeviceClockMapper(
         get_parameter("timing_window_sec").as_double(),
         static_cast<std::size_t>(
@@ -444,6 +451,17 @@ inline void UnitreeLidarSDKNode::publish_static_transform()
 
 inline void UnitreeLidarSDKNode::timer_callback()
 {
+    // The vendor SDK queues UDP packets internally.  A 1 ms ROS timer can be
+    // delayed for several milliseconds by other callbacks; drain a bounded
+    // batch so one delayed tick cannot turn into an SDK queue overrun.  The
+    // bound prevents a continuously busy LiDAR stream from starving ROS work.
+    for (int index = 0; index < max_parse_packets_per_timer_; ++index) {
+        process_packet();
+    }
+}
+
+inline void UnitreeLidarSDKNode::process_packet()
+{
     static pcl::PointCloud<PointType>::Ptr cloud_out(
         new pcl::PointCloud<PointType>());
 
@@ -468,6 +486,7 @@ inline void UnitreeLidarSDKNode::timer_callback()
         auto stamp_ns = choose_timestamp(raw_ns, host_ns);
         if (previous_imu_stamp_ns_ && stamp_ns <= *previous_imu_stamp_ns_) {
             ++non_monotonic_rejections_;
+            ++imu_non_monotonic_rejections_;
             stamp_ns = host_ns + timestamp_offset_ns_;
         }
         previous_imu_stamp_ns_ = stamp_ns;
@@ -589,6 +608,7 @@ inline void UnitreeLidarSDKNode::timer_callback()
     if (previous_cloud_stamp_ns_ &&
         cloud_stamp_ns <= *previous_cloud_stamp_ns_) {
         ++non_monotonic_rejections_;
+        ++cloud_non_monotonic_rejections_;
         cloud_stamp_ns = host_cloud_start_ns + timestamp_offset_ns_;
     }
     previous_cloud_stamp_ns_ = cloud_stamp_ns;
@@ -721,6 +741,10 @@ inline void UnitreeLidarSDKNode::diagnostics_callback()
     add_number("host_clock_jumps", host_clock_jumps_);
     add_number("affine_fallbacks", affine_fallbacks_);
     add_number("non_monotonic_rejections", non_monotonic_rejections_);
+    add_number(
+        "imu_non_monotonic_rejections", imu_non_monotonic_rejections_);
+    add_number(
+        "cloud_non_monotonic_rejections", cloud_non_monotonic_rejections_);
     add_number("last_cloud_imu_samples", last_cloud_imu_samples_);
     add_number(
         "last_cloud_has_imu_before", last_cloud_has_imu_before_ ? 1 : 0);
