@@ -30,6 +30,27 @@ int main()
     const auto expected = host_start + 1000LL * 4000000LL;
     assert(std::abs(mapped - expected) < 500000);
 
+    // Repeated drift refits must not introduce a timestamp step at the newest
+    // device sample.  A physical device interval remains observable; only the
+    // estimator intercept is continuity-anchored.
+    // The model refits every 128 samples once valid.  Compare the old and new
+    // map at the exact sample that triggers a refit; historical points may
+    // legitimately move when the drift estimate changes.
+    DeviceClockMapper refit_mapper(10.0, 10, 2000.0);
+    for (int i = 0; i < 137; ++i) {
+        const auto device = device_start + static_cast<std::int64_t>(i) * 2000000;
+        const auto host = host_start + static_cast<std::int64_t>(i) * 4000000 +
+            ((i % 13) * 1000);
+        refit_mapper.add_sample(device, host);
+    }
+    const auto refit_device = device_start + 137LL * 2000000LL;
+    const auto before_refit = refit_mapper.model().map(refit_device);
+    refit_mapper.add_sample(
+        refit_device,
+        host_start + 137LL * 4000000LL + ((137 % 13) * 1000));
+    const auto after_refit = refit_mapper.model().map(refit_device);
+    assert(std::abs(after_refit - before_refit) <= 1);
+
     mapper.add_sample(device_start, host_start + 5000000000LL);
     assert(!mapper.locked());
     assert(mapper.state() == ClockState::Degraded);
