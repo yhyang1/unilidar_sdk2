@@ -26,6 +26,19 @@ int main()
     assert(std::abs(mapper.model().scale - 2.0) < 0.002);
     assert(mapper.model().residual_us.p99 < 500.0);
 
+    // The first affine model must join the host-fallback sample that produced
+    // it. Otherwise the later lock transition can publish a backwards Header.
+    DeviceClockMapper initial_mapper(10.0, 10, 2000.0);
+    for (int i = 0; i < 10; ++i) {
+        const auto device = device_start + static_cast<std::int64_t>(i) * 2000000;
+        const auto host = host_start + static_cast<std::int64_t>(i) * 4000000 +
+            ((i % 11) * 1000);
+        initial_mapper.add_sample(device, host);
+    }
+    const auto initial_device = device_start + 9LL * 2000000LL;
+    const auto initial_host = host_start + 9LL * 4000000LL + ((9 % 11) * 1000);
+    assert(std::abs(initial_mapper.model().map(initial_device) - initial_host) <= 1);
+
     const auto mapped = mapper.model().map(device_start + 1000LL * 2000000LL);
     const auto expected = host_start + 1000LL * 4000000LL;
     assert(std::abs(mapped - expected) < 500000);

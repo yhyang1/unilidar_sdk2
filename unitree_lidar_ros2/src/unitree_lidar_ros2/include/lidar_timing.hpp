@@ -248,20 +248,27 @@ private:
         }
         offset = percentile(intercepts, 0.05);
 
-        // A refit changes both the drift estimate and intercept.  Publishing
-        // the raw refit intercept can make an otherwise continuous device
-        // clock jump by one IMU period at every model update.  Keep the map
-        // continuous at the newest accepted device sample, while retaining the
-        // newly estimated scale for subsequent device-clock deltas.  This does
-        // not smooth or fill device samples: a real source gap remains a gap
-        // in the published timestamp sequence.
+        // An initial lock and every refit change the intercept.  Publishing
+        // that raw intercept can move the emitted timestamp backwards when
+        // the caller switches from host fallback to the affine model, or when
+        // it replaces a previous affine model.  Anchor the map at the newest
+        // accepted sample: the initial model joins its host-fallback sample;
+        // later models join the prior affine map.  The newly estimated scale
+        // still applies to following device-clock deltas, so this neither
+        // smooths nor fills a real device-source gap.
+        const auto anchor_device_ns = filtered.back().device_ns;
         if (model_.valid) {
-            const auto anchor_device_ns = filtered.back().device_ns;
             const auto previous_anchor_ns = model_.map(anchor_device_ns);
             const auto refit_anchor_ns = static_cast<long double>(scale) *
                 anchor_device_ns + offset;
             offset += static_cast<long double>(previous_anchor_ns) -
                 refit_anchor_ns;
+        } else {
+            const auto anchor_host_ns = filtered.back().host_ns;
+            const auto initial_anchor_ns = static_cast<long double>(scale) *
+                anchor_device_ns + offset;
+            offset += static_cast<long double>(anchor_host_ns) -
+                initial_anchor_ns;
         }
 
         std::deque<double> residual_us;
